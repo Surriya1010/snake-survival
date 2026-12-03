@@ -1,0 +1,9 @@
+# virtual environment
+.venv/
+
+# Python cache files
+__pycache__/
+*.pyc
+
+# personal high score (created when you play)
+highscore.json
