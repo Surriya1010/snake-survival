@@ -1,10 +1,9 @@
-# main.py
-# Starts the program.
+# main.py - just starts the game
 
 from game import Game
 
-# Create an object of the Game class
+# make the game object
 game = Game()
 
-# Start the game
+# and run it
 game.run()

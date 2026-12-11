@@ -1,9 +1,8 @@
-# powerup.py
-# The PowerUp class: boost energy and the ice (slow) effect.
-# It also decides the snake's speed.
+# powerup.py - boost energy, the ice slow down and ghost mode.
+# also works out how fast the snake should go
 
-import pygame
-from settings import (MAX_ENERGY, BOOST_DRAIN, ENERGY_REGEN, BOOST_SPEED_BONUS,
+import gametime
+from settings import (MAX_ENERGY, BOOST_DRAIN, BOOST_SPEED_BONUS, GHOST_TIME,
                       ICE_SPEED_PENALTY, ICE_DURATION, MIN_SPEED)
 
 
@@ -15,44 +14,35 @@ class PowerUp:
     def reset(self):
         self.energy = MAX_ENERGY
         self.boosting = False
-        self.ice_end_time = 0     # time (ms) when the ice effect stops
+        self.ice_end_time = 0
+        self.ghost_end_time = 0
 
     def update(self, shift_held):
-        # Called once per move.
-        if shift_held:
-            if self.energy > 0:
-                self.boosting = True
-                self.energy -= BOOST_DRAIN
-                if self.energy < 0:
-                    self.energy = 0
-            else:
-                # out of energy: SHIFT does nothing
-                self.boosting = False
-        else:
-            # energy only comes back when SHIFT is released
-            self.boosting = False
-            self.energy += ENERGY_REGEN
-            if self.energy > MAX_ENERGY:
-                self.energy = MAX_ENERGY
+        # energy doesn't come back on its own anymore, you have to eat
+        self.boosting = shift_held and self.energy > 0
+        if self.boosting:
+            self.energy = max(0, self.energy - BOOST_DRAIN)
 
-    def refill_energy(self):
-        self.energy = MAX_ENERGY
+    def add_energy(self, amount):
+        self.energy = min(MAX_ENERGY, self.energy + amount)
 
     def start_ice(self):
-        self.ice_end_time = pygame.time.get_ticks() + ICE_DURATION
+        self.ice_end_time = gametime.now() + ICE_DURATION
 
     def is_frozen(self):
-        return pygame.time.get_ticks() < self.ice_end_time
+        return gametime.now() < self.ice_end_time
+
+    def start_ghost(self):
+        self.ghost_end_time = gametime.now() + GHOST_TIME
+
+    def is_ghost(self):
+        return gametime.now() < self.ghost_end_time
 
     def get_speed(self, base_speed):
-        # Speed = how many cells the snake moves per second
+        # speed = squares moved per second
         speed = base_speed
-
         if self.boosting:
             speed += BOOST_SPEED_BONUS
         if self.is_frozen():
             speed -= ICE_SPEED_PENALTY
-
-        if speed < MIN_SPEED:
-            speed = MIN_SPEED
-        return speed
+        return max(MIN_SPEED, speed)

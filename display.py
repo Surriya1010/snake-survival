@@ -1,20 +1,22 @@
-# display.py
-# The GameDisplay class: draws text, the top bar (HUD), menu, pause and game over screens.
+# display.py - everything that draws text and screens (menu, top bar, pause, game over)
 
 import pygame
-from settings import (WINDOW_WIDTH, WINDOW_HEIGHT, HUD_HEIGHT, MAX_ENERGY,
-                      HUD_BACKGROUND, WHITE, GREY, ENERGY_COLOR, ICE_BLUE,
-                      RED, GOLD, PURPLE, OBSTACLE_COLOR, SNAKE_HEAD_COLOR)
+from settings import (WINDOW_WIDTH, WINDOW_HEIGHT, HUD_HEIGHT, MAX_ENERGY, MAX_SHRINKS,
+                      HUD_BACKGROUND, PANEL, GOLD_TRIM, TEXT, MUTED, BAR_BACK,
+                      ENERGY_COLOR, ICE_BLUE, WARNING_RED, APPLE_RED, EASY_GREEN)
+from food import NormalFood, GoldenFood, PoisonFood, IceFood
+from obstacle import Obstacle
 
 
 class GameDisplay:
 
     def __init__(self, screen):
         self.screen = screen
-        # None = Pygame's default font, so it works on every computer
-        self.big_font = pygame.font.SysFont(None, 64)
-        self.font = pygame.font.SysFont(None, 32)
-        self.small_font = pygame.font.SysFont(None, 24)
+        # None = pygame's built in font, so it looks the same on any computer
+        self.title_font = pygame.font.SysFont(None, 72)
+        self.big_font = pygame.font.SysFont(None, 40)
+        self.font = pygame.font.SysFont(None, 28)
+        self.small_font = pygame.font.SysFont(None, 20)
 
     def draw_text(self, text, font, colour, x, y, centered=False):
         image = font.render(text, True, colour)
@@ -25,113 +27,153 @@ class GameDisplay:
             rect.topleft = (x, y)
         self.screen.blit(image, rect)
 
+    def draw_panel(self, rect, colour=GOLD_TRIM):
+        # dark box with two coloured borders, I use this for every box in the game
+        pygame.draw.rect(self.screen, PANEL, rect, border_radius=6)
+        pygame.draw.rect(self.screen, colour, rect, 2, border_radius=6)
+        pygame.draw.rect(self.screen, colour, rect.inflate(-10, -10), 1, border_radius=4)
+
     def draw_dark_overlay(self):
-        # A see-through black layer over the game
+        # half see-through black layer so the text on top is easier to read
         overlay = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT))
-        overlay.set_alpha(170)
+        overlay.set_alpha(150)
         overlay.fill((0, 0, 0))
         self.screen.blit(overlay, (0, 0))
 
-    # ---------------- Top bar ----------------
+    def format_time(self, seconds):
+        # e.g. 75 -> "1:15"
+        rest = seconds % 60
+        if rest < 10:
+            return str(seconds // 60) + ":0" + str(rest)
+        return str(seconds // 60) + ":" + str(rest)
+
+    # ---------- top bar ----------
     def draw_hud(self, game):
         pygame.draw.rect(self.screen, HUD_BACKGROUND, (0, 0, WINDOW_WIDTH, HUD_HEIGHT))
-        pygame.draw.line(self.screen, GREY, (0, HUD_HEIGHT - 1), (WINDOW_WIDTH, HUD_HEIGHT - 1))
-
+        pygame.draw.line(self.screen, GOLD_TRIM, (0, HUD_HEIGHT - 2), (WINDOW_WIDTH, HUD_HEIGHT - 2), 2)
         score = game.scoreboard
-        f = self.small_font
+        small = self.small_font
 
-        # Line 1
-        self.draw_text("Score: " + str(score.score), f, WHITE, 10, 8)
-        self.draw_text("High: " + str(score.high_score), f, WHITE, 140, 8)
-        self.draw_text("Lives: " + str(game.lives), f, RED, 270, 8)
-        self.draw_text("Time: " + str(game.get_survival_seconds()) + "s", f, WHITE, 370, 8)
-        self.draw_text(game.difficulty, f, GREY, 500, 8)
+        self.draw_text("SCORE", small, MUTED, 12, 11)
+        self.draw_text(str(score.score), self.font, TEXT, 66, 7)
+        self.draw_text("BEST", small, MUTED, 140, 11)
+        self.draw_text(str(score.high_score), self.font, TEXT, 182, 7)
 
-        # Line 2 - energy bar
-        self.draw_text("Energy", f, WHITE, 10, 35)
-        pygame.draw.rect(self.screen, GREY, (75, 36, 120, 14), 1)
-        bar_width = int(118 * game.powerup.energy / MAX_ENERGY)
-        pygame.draw.rect(self.screen, ENERGY_COLOR, (76, 37, bar_width, 12))
+        # the big clock counts down to the next time the walls close in.
+        # once the walls can't close any more it just shows how long you've survived
+        if game.arena.border < MAX_SHRINKS:
+            label = "WALLS IN"
+            seconds = max(0, game.next_shrink_at - game.get_wall_seconds())
+        else:
+            label = "TIME"
+            seconds = game.get_survival_seconds()
+        self.draw_text(label, small, MUTED, 250, 11)
+        self.draw_text(self.format_time(seconds), self.big_font, GOLD_TRIM, 355, 20, True)
 
-        # Line 2 - combo, sacrifices and effects
-        combo_colour = GOLD if score.get_multiplier() > 1 else WHITE
-        self.draw_text("Combo x" + str(score.get_multiplier()), f, combo_colour, 210, 35)
-        self.draw_text("Sacrifice [X]: " + str(game.sacrifices_left), f, WHITE, 320, 35)
+        self.draw_text("LIVES", small, MUTED, 410, 11)
+        for i in range(game.lives):
+            pygame.draw.circle(self.screen, APPLE_RED, (460 + i * 14, 17), 5)
+        self.draw_text(game.difficulty.upper(), small, MUTED, 520, 11)
 
+        # second line: energy bar, combo, sacrifices left and what's active right now
+        self.draw_text("SHIFT", small, MUTED, 12, 40)
+        pygame.draw.rect(self.screen, BAR_BACK, (55, 43, 90, 8), border_radius=4)
+        energy_width = int(90 * game.powerup.energy / MAX_ENERGY)
+        pygame.draw.rect(self.screen, ENERGY_COLOR, (55, 43, energy_width, 8), border_radius=4)
+
+        self.draw_text("COMBO x" + str(score.get_multiplier()), small, GOLD_TRIM, 160, 40)
+        self.draw_text("X LEFT: " + str(game.sacrifices_left), small, TEXT, 260, 40)
+
+        effects = ""
         if game.powerup.boosting:
-            self.draw_text("BOOST", f, ENERGY_COLOR, 470, 35)
+            effects += "BOOST  "
         if game.powerup.is_frozen():
-            self.draw_text("ICE", f, ICE_BLUE, 540, 35)
+            effects += "ICE  "
+        if game.powerup.is_ghost():
+            effects += "GHOST"
+        self.draw_text(effects, small, ICE_BLUE, 350, 40)
+        if game.arena.is_warning():
+            self.draw_text("WALLS CLOSING!", small, WARNING_RED, 480, 40)
 
     def draw_message(self, text):
-        self.draw_text(text, self.font, WHITE, WINDOW_WIDTH // 2, WINDOW_HEIGHT - 30, True)
+        # messages go in the last line of the top bar, so they never cover the snake
+        self.draw_text(text, self.small_font, TEXT, WINDOW_WIDTH // 2, 70, True)
 
-    # ---------------- Screens ----------------
+    # ---------- screens ----------
     def draw_menu(self, high_score):
         centre = WINDOW_WIDTH // 2
-        self.draw_text("SNAKE SURVIVAL", self.big_font, SNAKE_HEAD_COLOR, centre, 70, True)
-        self.draw_text("Risk & Reward Edition", self.font, GREY, centre, 115, True)
+        self.draw_panel(pygame.Rect(40, 25, WINDOW_WIDTH - 80, 570))
+        self.draw_text("hisss!", self.title_font, GOLD_TRIM, centre, 95, True)
 
-        self.draw_text("Choose difficulty:", self.font, WHITE, centre, 170, True)
-        self.draw_text("1 - Easy      2 - Medium      3 - Hard", self.font, GOLD, centre, 205, True)
+        # the three difficulty cards
+        # each card gets its own colour: green = easy, yellow = medium, red = hard
+        cards = [("1", "EASY", "8 moves / sec", EASY_GREEN),
+                 ("2", "MEDIUM", "10 moves / sec", GOLD_TRIM),
+                 ("3", "HARD", "13 moves / sec", WARNING_RED)]
+        for i in range(3):
+            number, name, speed, colour = cards[i]
+            card = pygame.Rect(70 + i * 160, 155, 140, 70)
+            self.draw_panel(card, colour)
+            self.draw_text(number, self.small_font, colour, card.x + 12, card.y + 10)
+            self.draw_text(name, self.font, colour, card.centerx, card.y + 30, True)
+            self.draw_text(speed, self.small_font, MUTED, card.centerx, card.y + 52, True)
+        self.draw_text("PRESS 1, 2 OR 3 TO START", self.small_font, GOLD_TRIM, centre, 248, True)
 
-        # Food legend
-        y = 260
-        legend = [(RED, "Apple: +10 points, +1 segment"),
-                  (GOLD, "Golden Apple: +30 points, +1 segment"),
-                  (PURPLE, "Poison Apple: -20 points, -2 segments"),
-                  (ICE_BLUE, "Ice Food: +5 points, slows you for 5 s")]
-        for item in legend:
-            colour, text = item
-            pygame.draw.circle(self.screen, colour, (130, y + 8), 8)
-            self.draw_text(text, self.small_font, WHITE, 150, y)
-            y += 28
+        # food list - I just make a food object and let it draw itself
+        foods = [(NormalFood((0, 0)), "APPLE", "+10 / grow 1"),
+                 (GoldenFood((0, 0)), "GOLD", "+30 / grow 3"),
+                 (PoisonFood((0, 0)), "POISON", "-20 / shrink 2"),
+                 (IceFood((0, 0)), "ICE", "+5 / slow 5 s")]
+        for i in range(4):
+            food, name, effect = foods[i]
+            x = 135 + i * 110
+            food.draw_at(self.screen, (x, 290))
+            self.draw_text(name, self.small_font, TEXT, x, 315, True)
+            self.draw_text(effect, self.small_font, MUTED, x, 333, True)
 
-        pygame.draw.rect(self.screen, OBSTACLE_COLOR, (122, y, 16, 16))
-        self.draw_text("Rock / wall / your body: -1 life", self.small_font, WHITE, 150, y)
+        Obstacle().draw_rock(self.screen, (158, 370))
+        self.draw_text("Rock, wall or your own body = -1 life", self.small_font, TEXT, 176, 364)
 
-        # Controls
-        y += 50
-        controls = ["Arrows / WASD - move",
-                    "SHIFT (hold) - boost, uses energy",
-                    "X - sacrifice 5 segments: -20 points, energy refilled",
-                    "SPACE - pause    F11 - full screen    ESC - menu / quit"]
+        controls = ["Arrows / WASD - move (hold two for diagonal)",
+                    "SHIFT - boost, eat food to get energy back",
+                    "X - cut 3 tail pieces: they turn to rocks, 2 s ghost",
+                    "Walls close in every 5 foods or 30 seconds!",
+                    "SPACE - pause     F11 - full screen     ESC - quit"]
+        y = 415
         for line in controls:
-            self.draw_text(line, self.small_font, GREY, centre, y, True)
-            y += 26
+            self.draw_text(line, self.small_font, MUTED, centre, y, True)
+            y += 24
 
-        self.draw_text("High score: " + str(high_score), self.font, WHITE, centre, y + 30, True)
-
-    def draw_waiting(self):
-        self.draw_text("Press an arrow key to start", self.font, WHITE,
-                       WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 - 60, True)
+        self.draw_text("BEST " + str(high_score), self.font, GOLD_TRIM, centre, 560, True)
 
     def draw_pause(self):
         self.draw_dark_overlay()
-        self.draw_text("PAUSED", self.big_font, WHITE, WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 - 20, True)
-        self.draw_text("Press SPACE to continue", self.font, GREY,
-                       WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 + 30, True)
+        self.draw_panel(pygame.Rect(150, 250, 300, 110))
+        self.draw_text("PAUSED", self.big_font, GOLD_TRIM, WINDOW_WIDTH // 2, 288, True)
+        self.draw_text("Press SPACE to continue", self.small_font, MUTED, WINDOW_WIDTH // 2, 328, True)
 
     def draw_game_over(self, game):
         self.draw_dark_overlay()
         centre = WINDOW_WIDTH // 2
         score = game.scoreboard
+        self.draw_panel(pygame.Rect(80, 90, 440, 450))
 
-        self.draw_text("GAME OVER", self.big_font, RED, centre, 110, True)
-        self.draw_text(game.end_reason, self.small_font, GREY, centre, 160, True)
+        self.draw_text("RUN COMPLETE", self.big_font, GOLD_TRIM, centre, 140, True)
+        self.draw_text(game.end_reason, self.small_font, MUTED, centre, 180, True)
+        pygame.draw.line(self.screen, GOLD_TRIM, (130, 205), (470, 205), 1)
+        self.draw_text("FINAL SCORE", self.small_font, GOLD_TRIM, centre, 228, True)
+        self.draw_text(str(score.score), self.title_font, TEXT, centre, 268, True)
 
-        stats = ["Final score: " + str(score.score),
-                 "Food collected: " + str(score.food_eaten),
-                 "Highest combo: " + str(score.best_combo),
-                 "Survival time: " + str(game.survival_time) + " seconds",
-                 "High score: " + str(score.high_score)]
-        y = 220
-        for line in stats:
-            self.draw_text(line, self.font, WHITE, centre, y, True)
-            y += 40
+        stats = [(str(score.food_eaten), "FOOD"), (str(score.best_combo), "BEST COMBO"),
+                 (self.format_time(game.survival_time), "TIME")]
+        for i in range(3):
+            value, label = stats[i]
+            self.draw_text(value, self.big_font, TEXT, 190 + i * 110, 330, True)
+            self.draw_text(label, self.small_font, MUTED, 190 + i * 110, 360, True)
 
+        self.draw_text("BEST " + str(score.high_score), self.font, TEXT, centre, 405, True)
         if game.new_record:
-            self.draw_text("NEW HIGH SCORE!", self.font, GOLD, centre, y + 10, True)
+            self.draw_text("NEW HIGH SCORE!", self.font, GOLD_TRIM, centre, 435, True)
 
-        self.draw_text("R - play again    M - menu    ESC - quit", self.font, GREY,
-                       centre, y + 70, True)
+        self.draw_panel(pygame.Rect(130, 470, 340, 40))
+        self.draw_text("R  PLAY AGAIN     M  MENU     ESC  QUIT", self.small_font, TEXT, centre, 490, True)

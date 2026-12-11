@@ -7,3 +7,6 @@ __pycache__/
 
 # personal high score (created when you play)
 highscore.json
+
+# downloaded files
+*.zip
